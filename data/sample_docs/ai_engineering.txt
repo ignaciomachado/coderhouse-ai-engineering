@@ -1,0 +1,71 @@
+## Retrieval-Augmented Generation (RAG)
+
+RAG es un patrón arquitectónico que combina recuperación de información con generación de texto. El pipeline básico consiste en: (1) convertir documentos a embeddings y almacenarlos en una base vectorial, (2) ante una consulta, recuperar los fragmentos más similares semánticamente, (3) pasar esos fragmentos como contexto al LLM para generar la respuesta.
+
+Las ventajas de RAG sobre el fine-tuning son: no requiere reentrenamiento del modelo, el conocimiento se puede actualizar simplemente indexando nuevos documentos, y permite citar fuentes explícitas. La principal desventaja es la latencia adicional por la recuperación.
+
+Para optimizar RAG en producción se recomienda: usar chunk sizes de 256-512 tokens con 10-20% de overlap, implementar re-ranking con cross-encoders, y considerar técnicas avanzadas como HyDE (Hypothetical Document Embeddings) o RAG-Fusion para mejorar la precisión.
+
+## LangChain
+
+LangChain es un framework de código abierto para construir aplicaciones con LLMs. Su arquitectura se basa en cadenas (chains) que conectan diferentes componentes: modelos de lenguaje, prompts, herramientas, bases de datos vectoriales y memoria.
+
+Los componentes principales de LangChain incluyen: ChatModels para interactuar con LLMs, PromptTemplates para estructurar instrucciones, VectorStores para almacenamiento semántico, Retrievers para recuperación, y Agents para razonamiento con herramientas.
+
+LCEL (LangChain Expression Language) es la forma moderna de componer cadenas usando el operador | (pipe). Permite composición declarativa, streaming nativo, y soporte automático para async. Ejemplo: chain = prompt | llm | parser.
+
+## LangGraph
+
+LangGraph extiende LangChain para modelar flujos de agentes como grafos de estado. A diferencia de las cadenas lineales, permite ciclos, bifurcaciones condicionales y estado persistente entre nodos.
+
+El concepto central es el StateGraph: un grafo donde cada nodo es una función que transforma el estado, y los bordes definen el flujo de control. Los bordes condicionales permiten decisiones dinámicas basadas en el estado actual.
+
+LangGraph es ideal para implementar patrones como ReAct (Reasoning + Acting), donde el agente alterna entre razonar qué herramienta usar y ejecutar esa herramienta, hasta llegar a una respuesta final. También soporta multi-agente con comunicación entre grafos.
+
+## Model Context Protocol (MCP)
+
+MCP es un estándar abierto creado por Anthropic para estandarizar cómo los LLMs interactúan con herramientas externas. Define un protocolo de comunicación entre un cliente (el LLM) y servidores que exponen recursos y herramientas.
+
+La arquitectura MCP tiene tres componentes: el Host (aplicación que usa el LLM), el Client (gestiona la conexión MCP), y el Server (expone herramientas y recursos). Los servidores pueden comunicarse vía stdio (para procesos locales) o SSE/HTTP (para servicios remotos).
+
+Los beneficios de MCP incluyen: separación de concerns entre la lógica del agente y las herramientas, control granular sobre qué puede hacer el LLM, capacidad de auditoria de todas las invocaciones, y reutilización de servidores MCP entre diferentes agentes y modelos.
+
+## Bases de Datos Vectoriales
+
+Las bases de datos vectoriales almacenan embeddings (representaciones numéricas de texto) y permiten búsqueda por similitud semántica. Las principales opciones son: Chroma (open source, ideal para desarrollo), Pinecone (cloud, alta escala), Weaviate (open source, schema flexible), y pgvector (extensión de PostgreSQL).
+
+Los embeddings se generan con modelos como sentence-transformers/all-MiniLM-L6-v2 (384 dimensiones, rápido), text-embedding-3-small de OpenAI (1536 dimensiones, alta calidad), o claude-3 embeddings de Anthropic.
+
+La búsqueda por similitud usa distancia coseno o producto punto. Para consultas de millones de vectores, se usan índices aproximados (ANN) como HNSW o IVF, que sacrifican exactitud por velocidad.
+
+## Re-ranking
+
+El re-ranking es una técnica de dos etapas para mejorar la calidad de recuperación. En la primera etapa se recuperan k candidatos con un bi-encoder (rápido, escala bien). En la segunda, un cross-encoder re-evalúa cada par (query, documento) juntos, logrando mayor precisión pero con mayor costo computacional.
+
+Los cross-encoders populares incluyen cross-encoder/ms-marco-MiniLM-L-6-v2 de Sentence Transformers. Cohere y Jina también ofrecen APIs de re-ranking en la nube.
+
+La combinación retrieval (top-50) + rerank (top-5) típicamente supera en calidad a retrieval directo (top-5) a costa de ~100ms adicionales, lo cual es aceptable en la mayoría de casos de uso.
+
+## Observabilidad en Sistemas de IA
+
+La observabilidad en sistemas LLM va más allá del monitoreo tradicional. Las métricas clave incluyen: latencia p50/p95/p99 de cada componente, tasa de alucinaciones (respuestas factualmentes incorrectas), uso de tokens y costo por query, calidad del contexto recuperado (MRR, NDCG), y satisfacción del usuario.
+
+LangSmith es la plataforma de observabilidad de LangChain. Captura automáticamente traces de todas las cadenas e invocaciones, permitiendo debugging, evaluación offline de prompts, y datasets de ejemplos para fine-tuning.
+
+Arize Phoenix es una plataforma open source de observabilidad para LLMs. Integra con OpenTelemetry para recolección de traces y ofrece interfaz web para análisis de calidad de respuestas, detección de drift en embeddings, y evaluación con LLM-as-judge.
+
+## Arquitecturas de Despliegue
+
+Los sistemas RAG en producción típicamente se despliegan como microservicios independientes: servicio de indexación (batch o streaming), API de consulta, servicio de re-ranking, y servicio de generación. Esta separación permite escalar cada componente independientemente.
+
+Kubernetes es el estándar para orquestar estos microservicios. Los manifiestos YAML definen Deployments (réplicas del servicio), Services (exposición de red), ConfigMaps (configuración), y HPAs (autoescalado horizontal).
+
+Las funciones serverless (AWS Lambda, Google Cloud Functions, Azure Functions) son ideales para componentes de baja frecuencia o picos impredecibles. El costo es por invocación, eliminando el costo de máquinas idle.
+
+## Evaluación de Sistemas RAG
+
+La evaluación de sistemas RAG requiere métricas tanto de recuperación como de generación. Para recuperación: Recall@k (qué porcentaje de documentos relevantes se recuperan), MRR (Mean Reciprocal Rank), y NDCG.
+
+Para la calidad de generación se usa el framework RAGAS, que evalúa: faithfulness (¿la respuesta es fiel al contexto?), answer relevancy (¿la respuesta responde la pregunta?), context precision (¿el contexto recuperado es relevante?), y context recall (¿el contexto cubre la respuesta correcta?).
+
+El LLM-as-judge es una técnica donde un LLM evaluador (generalmente más potente que el de producción) califica las respuestas. Tiene alta correlación con evaluación humana y permite evaluación automática a escala.

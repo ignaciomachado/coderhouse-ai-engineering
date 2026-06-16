@@ -1,0 +1,60 @@
+version: "3.9"
+
+services:
+  # ─────────────────────────── API Principal ───────────────────────────
+  api:
+    build:
+      context: ..
+      dockerfile: despliegue/Dockerfile
+    container_name: rag-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    volumes:
+      - chroma_data:/app/data/chroma_db
+      - ../data/sample_docs:/app/data/sample_docs:ro
+    depends_on:
+      - phoenix
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ─────────────────────────── MCP Server ───────────────────────────
+  mcp-server:
+    build:
+      context: ..
+      dockerfile: despliegue/Dockerfile
+    container_name: rag-mcp
+    command: ["python", "-m", "adaptadores_mcp.server"]
+    env_file:
+      - ../.env
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  # ─────────────────────────── Arize Phoenix ───────────────────────────
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: rag-phoenix
+    ports:
+      - "6006:6006"    # UI web
+      - "4317:4317"    # OTLP gRPC
+      - "4318:4318"    # OTLP HTTP
+    volumes:
+      - phoenix_data:/root/.phoenix
+    restart: unless-stopped
+
+volumes:
+  chroma_data:
+    driver: local
+  phoenix_data:
+    driver: local
+
+networks:
+  default:
+    name: rag-network
